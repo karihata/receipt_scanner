@@ -32,7 +32,7 @@
             }
         }
 
-        * {
+        *, *::before, *::after {
             box-sizing: border-box;
         }
 
@@ -106,7 +106,6 @@
             gap: 12px;
         }
 
-        /* iOS Safariの日付入力が枠からはみ出るのを防ぐ */
         input[type="date"] {
             -webkit-appearance: none;
             appearance: none;
@@ -307,6 +306,33 @@
             margin-bottom: 12px;
         }
 
+        .guide-box {
+            background: var(--bg);
+            border: 1px solid var(--line);
+            border-radius: 4px;
+            padding: 12px 14px;
+            margin: 8px 0 14px;
+            font-size: .85rem;
+        }
+
+        .guide-box ol {
+            margin: 6px 0 0;
+            padding-left: 1.3em;
+        }
+
+        .guide-box li {
+            margin-bottom: 6px;
+        }
+
+        .guide-box code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: .82em;
+            background: var(--paper);
+            border: 1px solid var(--line);
+            border-radius: 3px;
+            padding: 1px 5px;
+        }
+
         pre {
             background: var(--bg);
             border: 1px solid var(--line);
@@ -435,8 +461,18 @@
                     </div>
                     <div class="field">
                         <label for="s-gmodel">Geminiモデル名</label>
-                        <input id="s-gmodel" type="text" placeholder="gemini-2.5-flash">
+                        <input id="s-gmodel" type="text" placeholder="gemini-3.5-flash-lite">
                     </div>
+                    <details class="guide-box">
+                        <summary>Gemini API の具体的な設定手順</summary>
+                        <ol>
+                            <li><strong>APIキーを発行する：</strong>Google AI Studio にアクセスし、プロジェクトを選択して「Create API key（APIキーを作成）」から <code>AIza...</code> で始まるキーを発行します。</li>
+                            <li><strong>HTTPリファラー制限をかける：</strong>Google Cloud Console の「API とサービス → 認証情報」で該当キーを開き、アプリケーションの制限を「HTTP リファラー（ウェブサイト）」に設定。公開先URL（例: <code>https://ユーザー名.github.io/リポジトリ名/*</code>）のみ許可します。</li>
+                            <li><strong>モデル名を指定する：</strong>通常は <code>gemini-3.5-flash-lite</code> のままでOKです。利用可能なモデルやクォータ上限は AI Studio / Cloud Console 側で確認してください。</li>
+                            <li><strong>入力して保存：</strong>上の「Gemini APIキー」に貼り付け、「設定を保存」を押します。値はブラウザの <code>localStorage</code> のみに保存されます。</li>
+                            <li><strong>注意点：</strong>ブラウザから直接APIを叩く構成のため、リファラー制限なしでの公開は避けてください。</li>
+                        </ol>
+                    </details>
                 </div>
                 <div class="field">
                     <label for="s-gas">スプレッドシート連携URL(Apps Script)</label>
@@ -496,7 +532,6 @@ function doPost(e) {
             var LS_ROWS = 'receipts.rows.v1';
             var LS_SET = 'receipts.settings.v1';
 
-            /* ---------- storage ---------- */
             function load(key, fallback) {
                 try {
                     var v = localStorage.getItem(key);
@@ -509,11 +544,10 @@ function doPost(e) {
 
             var rows = load(LS_ROWS, []);
             var settings = Object.assign(
-                { engine: 'ocr', gkey: '', gmodel: 'gemini-2.5-flash', gas: '', token: '' },
+                { engine: 'ocr', gkey: '', gmodel: 'gemini-3.5-flash-lite', gas: '', token: '' },
                 load(LS_SET, {})
             );
 
-            /* ---------- status ---------- */
             var toastTimer = null;
             function showToast(msg, isError) {
                 var el = $('toast');
@@ -522,21 +556,18 @@ function doPost(e) {
                 clearTimeout(toastTimer);
                 toastTimer = setTimeout(function () { el.className = ''; }, isError ? 4500 : 2500);
             }
-            // 画面内のステータス表示とフラッシュメッセージの両方を出す
             function setStatus(msg, isError) {
                 var el = $('status');
                 el.textContent = msg || '';
                 el.className = isError ? 'error' : '';
                 if (msg) showToast(msg, isError);
             }
-            // 処理中の経過表示(フラッシュは出さない)
             function setProgress(msg) {
                 var el = $('status');
                 el.textContent = msg || '';
                 el.className = '';
             }
 
-            /* ---------- confirm dialog (window.confirmの代わり) ---------- */
             function askConfirm(msg) {
                 return new Promise(function (resolve) {
                     var box = $('confirm');
@@ -559,7 +590,6 @@ function doPost(e) {
                 });
             }
 
-            /* ---------- settings ---------- */
             function fillSettings() {
                 $('s-engine').value = settings.engine;
                 $('s-gkey').value = settings.gkey;
@@ -570,13 +600,11 @@ function doPost(e) {
                 syncCode();
             }
 
-            // 読み取り方法がGeminiのときだけGemini設定を表示
             function toggleGemini() {
                 $('gemini-fields').hidden = $('s-engine').value !== 'gemini';
             }
             $('s-engine').addEventListener('change', toggleGemini);
 
-            // 表示中のApps Scriptコードの合言葉を、入力中の値に置き換える
             function syncCode() {
                 var t = $('s-token').value || '好きな合言葉';
                 $('gas-code').textContent = $('gas-code').textContent.replace(
@@ -586,7 +614,6 @@ function doPost(e) {
             }
             $('s-token').addEventListener('input', syncCode);
 
-            // 合言葉の自動生成(英数字20文字)
             $('btn-gen').addEventListener('click', function () {
                 var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
                 var buf = new Uint32Array(20);
@@ -598,12 +625,12 @@ function doPost(e) {
                 settings.token = t;
                 save(LS_SET, settings);
                 syncCode();
-                setStatus('合言葉を生成して保存しました。下のApps Scriptコードに反映済みです。コピーして貼り付けてください。');
+                setStatus('合言葉を生成して保存しました。下のApps Scriptコードに反映済みです。');
             });
             $('btn-settings').addEventListener('click', function () {
                 settings.engine = $('s-engine').value;
                 settings.gkey = $('s-gkey').value.trim();
-                settings.gmodel = $('s-gmodel').value.trim() || 'gemini-2.5-flash';
+                settings.gmodel = $('s-gmodel').value.trim() || 'gemini-3.5-flash-lite';
                 settings.gas = $('s-gas').value.trim();
                 settings.token = $('s-token').value;
                 save(LS_SET, settings);
@@ -619,7 +646,6 @@ function doPost(e) {
                 }
             });
 
-            /* ---------- image handling ---------- */
             var currentCanvas = null;
 
             function loadImage(file) {
@@ -642,7 +668,6 @@ function doPost(e) {
                 return c;
             }
 
-            /* ---------- OCR (Tesseract.js, loaded on demand) ---------- */
             var tessPromise = null;
             function loadTesseract() {
                 if (window.Tesseract) return Promise.resolve();
@@ -651,7 +676,7 @@ function doPost(e) {
                         var s = document.createElement('script');
                         s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
                         s.onload = resolve;
-                        s.onerror = function () { tessPromise = null; reject(new Error('OCRライブラリを読み込めませんでした。通信環境を確認してください。')); };
+                        s.onerror = function () { tessPromise = null; reject(new Error('OCRライブラリを読み込めませんでした。')); };
                         document.head.appendChild(s);
                     });
                 }
@@ -660,7 +685,7 @@ function doPost(e) {
 
             function runOcr(canvas) {
                 return loadTesseract().then(function () {
-                    setProgress('文字を読み取っています(初回は言語データの取得に時間がかかります)…');
+                    setProgress('文字を読み取っています…');
                     return Tesseract.createWorker('jpn+eng', 1, {
                         logger: function (m) {
                             if (m.status === 'recognizing text') {
@@ -675,9 +700,7 @@ function doPost(e) {
                 });
             }
 
-            /* ---------- parsing OCR text ---------- */
             function normalizeText(t) {
-                // 全角英数を半角へ、日本語文字間の余計な空白を除去
                 t = t.replace(/[０-９Ａ-Ｚａ-ｚ]/g, function (c) {
                     return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
                 });
@@ -721,12 +744,10 @@ function doPost(e) {
                         var l = lines[i];
                         if (!priority[p].test(l) || exclude.test(l.replace(priority[p], ''))) continue;
                         var nums = numbersIn(l);
-                        // 数字が次の行に分かれている場合
                         if (!nums.length && lines[i + 1]) nums = numbersIn(lines[i + 1]);
                         if (nums.length) return nums[nums.length - 1];
                     }
                 }
-                // フォールバック: ¥付きの最大値
                 var best = 0;
                 lines.forEach(function (l) {
                     if (exclude.test(l)) return;
@@ -745,7 +766,6 @@ function doPost(e) {
                 return { date: parseDate(text), store: parseStore(lines), amount: parseAmount(lines) };
             }
 
-            /* ---------- Gemini ---------- */
             function runGemini(canvas) {
                 if (!settings.gkey) {
                     return Promise.reject(new Error('設定にGemini APIキーを入力してください。'));
@@ -755,7 +775,7 @@ function doPost(e) {
                 var b64 = dataUrl.split(',')[1];
                 var prompt =
                     'これは日本のレシートの写真です。次のJSONだけを返してください。' +
-                    '{"store":"店名(支店名を含む)","amount":支払合計の整数(税込・円)、"date":"YYYY-MM-DD"}。' +
+                    '{"store":"店名(支店名を含む)","amount":支払合計の整数(税込・円),"date":"YYYY-MM-DD"}。' +
                     '合計は「小計」「お預り」「お釣り」ではなく、実際に支払った税込合計です。読み取れない項目は空文字にしてください。';
                 var url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
                     encodeURIComponent(settings.gmodel) + ':generateContent?key=' + encodeURIComponent(settings.gkey);
@@ -784,13 +804,11 @@ function doPost(e) {
                 });
             }
 
-            /* ---------- scan flow ---------- */
             function today() {
                 var d = new Date();
                 return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
             }
 
-            // 入力エラーは「2. 内容を確認して保存」の枠内に表示する
             function showFormError(msg, inputId) {
                 var el = $('form-error');
                 el.textContent = msg;
@@ -852,7 +870,6 @@ function doPost(e) {
                 });
             });
 
-            /* ---------- table ---------- */
             function yen(n) { return Number(n).toLocaleString('ja-JP'); }
 
             function render() {
@@ -877,99 +894,87 @@ function doPost(e) {
                     var c4 = document.createElement('td');
                     var b = document.createElement('button');
                     b.type = 'button'; b.className = 'ghost'; b.textContent = '削除';
-                    b.setAttribute('aria-label', r.store + 'の記録を削除');
-                    b.addEventListener('click', function () {
-                        askConfirm('この記録を削除しますか?(スプレッドシート側の行は消えません)').then(function (ok) {
+                    b.onclick = function () {
+                        askConfirm(r.date + ' ' + r.store + ' (' + yen(r.amount) + '円) を削除しますか？').then(function (ok) {
                             if (!ok) return;
-                            var idx = rows.indexOf(r);
-                            if (idx < 0) return;
-                            rows.splice(idx, 1);
+                            rows.splice(i, 1);
                             save(LS_ROWS, rows);
                             render();
-                            showToast('記録を削除しました');
+                            showToast('削除しました。');
                         });
-                    });
+                    };
                     c4.appendChild(b);
-                    [c1, c2, c3, c4].forEach(function (c) { tr.appendChild(c); });
+                    tr.append(c1, c2, c3, c4);
                     tbody.appendChild(tr);
                 });
                 $('total').textContent = yen(total);
             }
 
-            /* ---------- save ---------- */
-            function sendToSheet(row) {
-                if (!settings.gas) return Promise.resolve(false);
+            function postToGas(entry) {
+                if (!settings.gas) return Promise.resolve();
                 return fetch(settings.gas, {
                     method: 'POST',
-                    mode: 'no-cors', // Apps Scriptはpreflightを受け付けないため、応答は読めない
+                    mode: 'no-cors',
                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                     body: JSON.stringify({
                         token: settings.token,
-                        date: row.date, store: row.store, amount: row.amount, memo: row.memo
+                        date: entry.date,
+                        store: entry.store,
+                        amount: entry.amount,
+                        memo: entry.memo
                     })
-                }).then(function () { return true; });
+                });
             }
 
             $('btn-save').addEventListener('click', function () {
-                var amount = parseInt($('f-amount').value, 10);
+                clearFormError();
+                var date = $('f-date').value || today();
                 var store = $('f-store').value.trim();
-                if (!store) { showFormError('店名を入力してください。', 'f-store'); return; }
-                if (isNaN(amount) || amount < 0) { showFormError('金額を入力してください。', 'f-amount'); return; }
-                var row = {
-                    date: $('f-date').value || today(),
-                    store: store,
-                    amount: amount,
-                    memo: $('f-memo').value.trim()
-                };
-                var btn = this;
-                btn.disabled = true;
-                rows.unshift(row);
+                var amountRaw = $('f-amount').value.trim();
+                var memo = $('f-memo').value.trim();
+                if (!store) return showFormError('店名を入力してください。', 'f-store');
+                if (amountRaw === '' || isNaN(Number(amountRaw))) return showFormError('支払金額を入力してください。', 'f-amount');
+                var entry = { date: date, store: store, amount: Math.max(0, Math.round(Number(amountRaw))), memo: memo };
+                rows.unshift(entry);
                 save(LS_ROWS, rows);
                 render();
-                sendToSheet(row).then(function (sent) {
-                    setStatus(sent ? '保存し、スプレッドシートへ送信しました。' : '保存しました(スプレッドシート連携は未設定です)。');
+                $('f-store').value = '';
+                $('f-amount').value = '';
+                $('f-memo').value = '';
+                postToGas(entry).then(function () {
+                    setStatus(settings.gas ? '保存し、スプレッドシートへ送信しました。' : '保存しました。');
                 }).catch(function () {
-                    setStatus('一覧には保存しましたが、スプレッドシートへの送信に失敗しました。', true);
-                }).then(function () {
-                    btn.disabled = false;
-                    $('f-store').value = ''; $('f-amount').value = ''; $('f-memo').value = '';
-                    $('preview').style.display = 'none';
+                    setStatus('端末には保存しましたが、送信に失敗しました。', true);
                 });
             });
 
-            /* ---------- CSV / clear ---------- */
-            function csvCell(v) {
-                v = String(v == null ? '' : v);
-                return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-            }
             $('btn-csv').addEventListener('click', function () {
-                if (!rows.length) { setStatus('保存する記録がありません。', true); return; }
-                var lines = [['日付', '店名', '金額', 'メモ'].join(',')];
-                rows.forEach(function (r) {
-                    lines.push([r.date, r.store, r.amount, r.memo].map(csvCell).join(','));
-                });
-                var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+                var header = ['日付', '店名', '金額', 'メモ'];
+                var lines = [header].concat(rows.map(function (r) { return [r.date, r.store, r.amount, r.memo || '']; }))
+                    .map(function (cols) {
+                        return cols.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(',');
+                    });
+                var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+                var url = URL.createObjectURL(blob);
                 var a = document.createElement('a');
-                a.href = URL.createObjectURL(blob);
+                a.href = url;
                 a.download = 'receipts-' + today() + '.csv';
-                document.body.appendChild(a);
                 a.click();
-                a.remove();
-                setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-                showToast('CSVを保存しました(' + rows.length + '件)');
+                URL.revokeObjectURL(url);
+                showToast('CSVをダウンロードしました。');
             });
+
             $('btn-clear').addEventListener('click', function () {
-                if (!rows.length) { showToast('一覧はすでに空です'); return; }
-                askConfirm('この端末の一覧をすべて空にしますか?(スプレッドシート側の行は消えません)').then(function (ok) {
+                if (!rows.length) return;
+                askConfirm('記録一覧をすべて削除しますか？').then(function (ok) {
                     if (!ok) return;
                     rows = [];
                     save(LS_ROWS, rows);
                     render();
-                    showToast('一覧を空にしました');
+                    showToast('一覧を空にしました。');
                 });
             });
 
-            /* ---------- init ---------- */
             $('f-date').value = today();
             fillSettings();
             render();
