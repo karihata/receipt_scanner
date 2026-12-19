@@ -1,0 +1,44 @@
+# 環境変数・秘密鍵・ローカル設定ファイル
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+secrets.json
+local.settings.json
+
+# テスト用レシート画像・エクスポートCSV
+test-samples/
+samples/
+fixtures/
+receipts-*.csv
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.heic
+*.csv
+!**/example*.png
+!**/example*.jpg
+!**/sample*.csv
+
+# OS・エディタ一時ファイル
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# ビルド・ログ・キャッシュ
+*.log
+npm-debug.log*
+.cache/
+tmp/
+temp/
