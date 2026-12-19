@@ -451,26 +451,20 @@
                     <label for="s-engine">読み取り方法</label>
                     <select id="s-engine">
                         <option value="ocr">端末内OCR(無料・精度は普通)</option>
-                        <option value="gemini">Gemini API(高精度・APIキーが必要)</option>
+                        <option value="gemini">Gemini API経由GAS(APIキーはサーバー保管)</option>
                     </select>
                 </div>
                 <div id="gemini-fields" hidden>
-                    <div class="field">
-                        <label for="s-gkey">Gemini APIキー</label>
-                        <input id="s-gkey" type="password" autocomplete="off" placeholder="AIza...">
-                    </div>
                     <div class="field">
                         <label for="s-gmodel">Geminiモデル名</label>
                         <input id="s-gmodel" type="text" placeholder="gemini-3.5-flash-lite">
                     </div>
                     <details class="guide-box">
-                        <summary>Gemini API の具体的な設定手順</summary>
+                        <summary>GAS経由でGemini APIを使う手順</summary>
                         <ol>
-                            <li><strong>APIキーを発行する：</strong>Google AI Studio にアクセスし、プロジェクトを選択して「Create API key（APIキーを作成）」から <code>AIza...</code> で始まるキーを発行します。</li>
-                            <li><strong>HTTPリファラー制限をかける：</strong>Google Cloud Console の「API とサービス → 認証情報」で該当キーを開き、アプリケーションの制限を「HTTP リファラー（ウェブサイト）」に設定。公開先URL（例: <code>https://ユーザー名.github.io/リポジトリ名/*</code>）のみ許可します。</li>
-                            <li><strong>モデル名を指定する：</strong>通常は <code>gemini-3.5-flash-lite</code> のままでOKです。利用可能なモデルやクォータ上限は AI Studio / Cloud Console 側で確認してください。</li>
-                            <li><strong>入力して保存：</strong>上の「Gemini APIキー」に貼り付け、「設定を保存」を押します。値はブラウザの <code>localStorage</code> のみに保存されます。</li>
-                            <li><strong>注意点：</strong>ブラウザから直接APIを叩く構成のため、リファラー制限なしでの公開は避けてください。</li>
+                            <li><strong>スクリプトプロパティを設定：</strong>Apps Script の「プロジェクトの設定」で <code>GEMINI_API_KEY</code> と <code>APP_TOKEN</code> を登録します（ブラウザには保存しません）。</li>
+                            <li><strong>Webアプリとしてデプロイ：</strong>実行ユーザーは「自分」、アクセスできるユーザーは「全員」にして、発行されたURLを下の連携URLに入れます。</li>
+                            <li><strong>合言葉を一致させる：</strong>下の「合言葉」と <code>APP_TOKEN</code> を同じ値にして「設定を保存」を押します。</li>
                         </ol>
                     </details>
                 </div>
@@ -479,33 +473,58 @@
                     <input id="s-gas" type="url" placeholder="https://script.google.com/macros/s/.../exec">
                 </div>
                 <div class="field">
-                    <label for="s-token">合言葉(Apps Script側と同じ文字列)</label>
+                    <label for="s-token">合言葉(Apps ScriptのAPP_TOKENと同じ文字列)</label>
                     <div class="inline">
                         <input id="s-token" type="password" autocomplete="off">
                         <button id="btn-gen" type="button" class="ghost">自動生成</button>
                     </div>
                 </div>
                 <button id="btn-settings" type="button">設定を保存</button>
-                <p class="note">APIキーや連携URLはこの端末のブラウザにだけ保存され、公開ページのソースには含まれません。APIキーはGoogle AI
-                    Studio側でHTTPリファラー制限(自分のGitHub PagesのURLのみ許可)をかけてください。</p>
+                <p class="note">Gemini APIキーはブラウザに置かず、Apps Script側のスクリプトプロパティに保管します。</p>
 
                 <h2 style="margin-top:20px">Apps Scriptのコード</h2>
-                <p class="note" style="margin-top:0">スプレッドシートを開き、「拡張機能 → Apps
-                    Script」に貼り付けます。合言葉は自分で決めた文字列に置き換えてください。「デプロイ → 新しいデプロイ →
-                    ウェブアプリ」で、実行ユーザーは自分、アクセスできるユーザーは「全員」にして、発行されたURLを上の欄に入れます。</p>
-                <pre id="gas-code">const TOKEN = '好きな合言葉';
+                <p class="note" style="margin-top:0">スプレッドシートの「拡張機能 → Apps Script」に貼り付け、スクリプトプロパティに <code>GEMINI_API_KEY</code> と <code>APP_TOKEN</code> を設定してからデプロイしてください。</p>
+                <pre id="gas-code">const SCRIPT_PROP = PropertiesService.getScriptProperties();
+
+function jsonResponse(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
 
 function doPost(e) {
-  const d = JSON.parse(e.postData.contents);
-  if (d.token !== TOKEN) {
-    return ContentService.createTextOutput('forbidden');
+  try {
+    const d = JSON.parse(e.postData.contents);
+    const expectedToken = SCRIPT_PROP.getProperty('APP_TOKEN') || '';
+    if (!expectedToken || d.token !== expectedToken) {
+      return jsonResponse({ ok: false, error: 'forbidden' });
+    }
+    if (d.action === 'scan') {
+      const apiKey = SCRIPT_PROP.getProperty('GEMINI_API_KEY') || '';
+      const model = d.model || 'gemini-3.5-flash-lite';
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+        encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+      const res = UrlFetchApp.fetch(url, {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify({
+          contents: [{ parts: [
+            { text: '日本のレシートから {"store":"","amount":0,"date":"YYYY-MM-DD"} のJSONのみ返してください。' },
+            { inline_data: { mime_type: d.mimeType || 'image/jpeg', data: d.imageBase64 } }
+          ] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+        }),
+        muteHttpExceptions: true
+      });
+      return jsonResponse({ ok: true, raw: JSON.parse(res.getContentText()) });
+    }
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+    if (sh.getLastRow() === 0) sh.appendRow(['日付', '店名', '金額', 'メモ', '記録日時']);
+    sh.appendRow([d.date, d.store, d.amount, d.memo, new Date()]);
+    return jsonResponse({ ok: true, result: 'ok' });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err.message });
   }
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
-  if (sh.getLastRow() === 0) {
-    sh.appendRow(['日付', '店名', '金額', 'メモ', '記録日時']);
-  }
-  sh.appendRow([d.date, d.store, d.amount, d.memo, new Date()]);
-  return ContentService.createTextOutput('ok');
 }</pre>
                 <button id="btn-copy" type="button" class="ghost">コードをコピー</button>
             </details>
@@ -530,7 +549,7 @@ function doPost(e) {
 
             var $ = function (id) { return document.getElementById(id); };
             var LS_ROWS = 'receipts.rows.v1';
-            var LS_SET = 'receipts.settings.v1';
+            var LS_SET = 'receipts.settings.v2';
 
             function load(key, fallback) {
                 try {
@@ -544,7 +563,7 @@ function doPost(e) {
 
             var rows = load(LS_ROWS, []);
             var settings = Object.assign(
-                { engine: 'ocr', gkey: '', gmodel: 'gemini-3.5-flash-lite', gas: '', token: '' },
+                { engine: 'ocr', gmodel: 'gemini-3.5-flash-lite', gas: '', token: '' },
                 load(LS_SET, {})
             );
 
@@ -592,27 +611,16 @@ function doPost(e) {
 
             function fillSettings() {
                 $('s-engine').value = settings.engine;
-                $('s-gkey').value = settings.gkey;
                 $('s-gmodel').value = settings.gmodel;
                 $('s-gas').value = settings.gas;
                 $('s-token').value = settings.token;
                 toggleGemini();
-                syncCode();
             }
 
             function toggleGemini() {
                 $('gemini-fields').hidden = $('s-engine').value !== 'gemini';
             }
             $('s-engine').addEventListener('change', toggleGemini);
-
-            function syncCode() {
-                var t = $('s-token').value || '好きな合言葉';
-                $('gas-code').textContent = $('gas-code').textContent.replace(
-                    /const TOKEN = '.*';/,
-                    function () { return "const TOKEN = '" + t.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "';"; }
-                );
-            }
-            $('s-token').addEventListener('input', syncCode);
 
             $('btn-gen').addEventListener('click', function () {
                 var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
@@ -624,12 +632,10 @@ function doPost(e) {
                 $('s-token').value = t;
                 settings.token = t;
                 save(LS_SET, settings);
-                syncCode();
-                setStatus('合言葉を生成して保存しました。下のApps Scriptコードに反映済みです。');
+                setStatus('合言葉を生成して保存しました。GASのAPP_TOKENにも同じ値を設定してください。');
             });
             $('btn-settings').addEventListener('click', function () {
                 settings.engine = $('s-engine').value;
-                settings.gkey = $('s-gkey').value.trim();
                 settings.gmodel = $('s-gmodel').value.trim() || 'gemini-3.5-flash-lite';
                 settings.gas = $('s-gas').value.trim();
                 settings.token = $('s-token').value;
@@ -766,40 +772,45 @@ function doPost(e) {
                 return { date: parseDate(text), store: parseStore(lines), amount: parseAmount(lines) };
             }
 
-            function runGemini(canvas) {
-                if (!settings.gkey) {
-                    return Promise.reject(new Error('設定にGemini APIキーを入力してください。'));
+            function postGasJson(payload) {
+                if (!settings.gas) {
+                    return Promise.reject(new Error('設定にApps Script連携URLを入力してください。'));
                 }
-                setProgress('AIで読み取っています…');
+                return fetch(settings.gas, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(Object.assign({ token: settings.token }, payload))
+                }).then(function (r) {
+                    return r.text().then(function (txt) {
+                        if (!r.ok) throw new Error('GAS通信エラー(' + r.status + ')');
+                        try {
+                            return JSON.parse(txt);
+                        } catch (_) {
+                            throw new Error('GASの応答がJSONではありません。デプロイ設定を確認してください。');
+                        }
+                    });
+                });
+            }
+
+            function runGeminiViaGas(canvas) {
+                setProgress('GAS経由でAIが読み取っています…');
                 var dataUrl = canvas.toDataURL('image/jpeg', 0.85);
                 var b64 = dataUrl.split(',')[1];
-                var prompt =
-                    'これは日本のレシートの写真です。次のJSONだけを返してください。' +
-                    '{"store":"店名(支店名を含む)","amount":支払合計の整数(税込・円),"date":"YYYY-MM-DD"}。' +
-                    '合計は「小計」「お預り」「お釣り」ではなく、実際に支払った税込合計です。読み取れない項目は空文字にしてください。';
-                var url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
-                    encodeURIComponent(settings.gmodel) + ':generateContent?key=' + encodeURIComponent(settings.gkey);
-                return fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
-                        generationConfig: { responseMimeType: 'application/json', temperature: 0 }
-                    })
-                }).then(function (r) {
-                    return r.json().then(function (j) {
-                        if (!r.ok) throw new Error((j.error && j.error.message) || ('APIエラー(' + r.status + ')'));
-                        return j;
-                    });
-                }).then(function (j) {
-                    var t = j.candidates && j.candidates[0] && j.candidates[0].content.parts[0].text;
-                    if (!t) throw new Error('AIから結果が返りませんでした。');
-                    var o = JSON.parse(t.replace(/```json|```/g, '').trim());
-                    var amt = parseInt(String(o.amount).replace(/[^\d]/g, ''), 10);
+                return postGasJson({
+                    action: 'scan',
+                    model: settings.gmodel || 'gemini-3.5-flash-lite',
+                    mimeType: 'image/jpeg',
+                    imageBase64: b64
+                }).then(function (res) {
+                    if (!res || !res.ok) {
+                        throw new Error((res && res.error) || 'AI読み取りに失敗しました。');
+                    }
+                    var d = res.data || {};
+                    var amt = parseInt(String(d.amount == null ? '' : d.amount).replace(/[^\d]/g, ''), 10);
                     return {
-                        store: o.store || '',
+                        store: d.store || '',
                         amount: isNaN(amt) ? '' : amt,
-                        date: /^\d{4}-\d{2}-\d{2}$/.test(o.date || '') ? o.date : ''
+                        date: /^\d{4}-\d{2}-\d{2}$/.test(d.date || '') ? d.date : ''
                     };
                 });
             }
@@ -854,7 +865,7 @@ function doPost(e) {
                     preview.style.display = 'block';
                     currentCanvas = toCanvas(img, settings.engine === 'gemini' ? 1600 : 2000);
                     return settings.engine === 'gemini'
-                        ? runGemini(currentCanvas)
+                        ? runGeminiViaGas(currentCanvas)
                         : runOcr(currentCanvas).then(parseReceipt);
                 }).then(function (r) {
                     applyResult(r);
@@ -911,18 +922,18 @@ function doPost(e) {
             }
 
             function postToGas(entry) {
-                if (!settings.gas) return Promise.resolve();
-                return fetch(settings.gas, {
-                    method: 'POST',
-                    mode: 'no-cors',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                    body: JSON.stringify({
-                        token: settings.token,
-                        date: entry.date,
-                        store: entry.store,
-                        amount: entry.amount,
-                        memo: entry.memo
-                    })
+                if (!settings.gas) return Promise.resolve({ skipped: true });
+                return postGasJson({
+                    action: 'append',
+                    date: entry.date,
+                    store: entry.store,
+                    amount: entry.amount,
+                    memo: entry.memo
+                }).then(function (res) {
+                    if (!res || !res.ok) {
+                        throw new Error((res && res.error) || 'シート送信に失敗しました。');
+                    }
+                    return res;
                 });
             }
 
@@ -941,10 +952,10 @@ function doPost(e) {
                 $('f-store').value = '';
                 $('f-amount').value = '';
                 $('f-memo').value = '';
-                postToGas(entry).then(function () {
-                    setStatus(settings.gas ? '保存し、スプレッドシートへ送信しました。' : '保存しました。');
-                }).catch(function () {
-                    setStatus('端末には保存しましたが、送信に失敗しました。', true);
+                postToGas(entry).then(function (res) {
+                    setStatus(res && res.skipped ? '保存しました。' : '保存し、スプレッドシートへ送信しました。');
+                }).catch(function (err) {
+                    setStatus(err && err.message ? err.message : '端末には保存しましたが、送信に失敗しました。', true);
                 });
             });
 
